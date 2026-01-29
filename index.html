@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ПИКСЕЛЬ ТУРБО: ПРОКАЧКА АВТО</title>
+    <style>
+        :root { --neon: #ff00ea; --gold: #ffcc00; --bg: #0a0a0c; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); font-family: 'Courier New', Courier, monospace; color: white; touch-action: none; }
+        canvas { display: block; image-rendering: pixelated; margin: 0 auto; background: #000; }
+        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; text-align: center; backdrop-filter: blur(10px); }
+        .hidden { display: none !important; }
+        h1 { font-size: 2.2rem; color: var(--neon); text-shadow: 0 0 15px var(--neon); margin: 10px; }
+        .btn { background: none; border: 2px solid var(--neon); color: var(--neon); padding: 10px 20px; font-size: 0.9rem; cursor: pointer; margin: 5px; border-radius: 4px; }
+        .car-card { background: #16161a; border: 1px solid #555; padding: 10px; margin-bottom: 5px; }
+        .shop-list, .car-select-list { max-height: 40vh; overflow-y: auto; width: 90%; max-width: 400px; }
+        .upg-section { background: #1c1c22; padding: 15px; margin-top: 15px; width: 90%; max-width: 400px; }
+        .upg-item { display:flex; justify-content:space-between; margin-bottom: 5px; }
+        .mobile-ui { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: space-around; z-index: 50; pointer-events: none; }
+        .t-btn { width: 90px; height: 90px; background: rgba(255,255,255,0.1); border-radius: 50%; pointer-events: auto; }
+        .result-stats p { margin: 5px 0; font-size: 1.1rem; }
+    </style>
+</head>
+<body>
+
+<div id="scr-start" class="overlay">
+    <h1>ПИКСЕЛЬ ТУРБО</h1>
+    <p>ВЫБЕРИ СВОЙ АВТОМОБИЛЬ</p>
+    <div class="car-select-list">
+        <div class="car-card" onclick="initFirstTime(0)">Красный Спринт (Бесплатно)</div>
+        <div class="car-card" onclick="initFirstTime(1)">Синий Дрифт (Бесплатно)</div>
+        <div class="car-card" onclick="initFirstTime(2)">Желтая Вспышка (Бесплатно)</div>
+        <div class="car-card" onclick="initFirstTime(3)">Белый Призрак (Бесплатно)</div>
+    </div>
+</div>
+
+<div id="scr-menu" class="overlay hidden">
+    <h1 id="lvl-txt">УРОВЕНЬ 1</h1>
+    <div style="color:#ffcc00; font-size: 1.5rem; margin-bottom:15px;">$ <span id="money-txt">0</span></div>
+    <button class="btn" onclick="startRace()">В ГОНКУ!</button>
+    <button class="btn" onclick="toggleShop(true)">МАСТЕРСКАЯ</button>
+</div>
+
+<div id="scr-shop" class="overlay hidden">
+    <h1>ГАРАЖ И ТЮНИНГ</h1>
+    <div class="shop-list" id="shop-list-cars"></div>
+    <div class="upg-section">
+        <p>Улучшения (Макс 10 ур.):</p>
+        <div class="upg-item">
+            <span>Двигатель: <span id="upg-eng-lvl"></span>/10</span>
+            <button class="btn" onclick="buyUpgrade('eng')">Улучшить (<span id="upg-eng-cost"></span>$)</button>
+        </div>
+        <div class="upg-item">
+            <span>Турбо: <span id="upg-trb-lvl"></span>/10</span>
+            <button class="btn" onclick="buyUpgrade('trb')">Улучшить (<span id="upg-trb-cost"></span>$)</button>
+        </div>
+        <div class="upg-item">
+            <span>Управляемость: <span id="upg-hnd-lvl"></span>/10</span>
+            <button class="btn" onclick="buyUpgrade('hnd')">Улучшить (<span id="upg-hnd-cost"></span>$)</button>
+        </div>
+    </div>
+    <button class="btn" onclick="toggleShop(false)">НАЗАД</button>
+</div>
+
+<div id="scr-go" class="overlay hidden">
+    <h1 id="go-res">ФИНИШ!</h1>
+    <div class="result-stats">
+        <p>Награда за гонку: <span id="rew-base" style="color:var(--neon)">0</span>$</p>
+        <p>Собранные монеты: <span id="rew-coins" style="color:var(--gold)">0</span>$</p>
+        <p>ИТОГО: <span id="rew-total" style="color:#fff; font-weight:bold;">0</span>$</p>
+    </div>
+    <button class="btn" onclick="toMenu()">ПРОДОЛЖИТЬ</button>
+</div>
+
+<div class="mobile-ui hidden" id="ui">
+    <div class="t-btn" id="l-btn"></div>
+    <div class="t-btn" id="r-btn"></div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let data = JSON.parse(localStorage.getItem('pt_final_v6')) || { 
+    money: 0, level: 1, car: -1, owned: [], 
+    upgrades: {} // Новая структура для хранения прокачек по ID машины
+};
+
+const CARS = [
+    { id: 0, n: "Красный Спринт", c: "#ff4444", s: 10, a: 0.1, p: 0 }, 
+    { id: 1, n: "Синий Дрифт", c: "#3b82f6", s: 10, a: 3, p: 0 },
+    { id: 2, n: "Желтая Вспышка", c: "#eab308", s: 10, a: 0.1, p: 0 },
+    { id: 3, n: "Белый Призрак", c: "#ffffff", s: 10, a: 0.1, p: 0 },
+    { id: 4, n: "Toxic G", c: "#22c55e", s: 18, a: 0.28, p: 5000 },
+    { id: 5, n: "Silver", c: "#b0bec5", s: 20, a: 0.32, p: 15000 },
+    { id: 6, n: "Dark", c: "#424242", s: 22, a: 0.35, p: 30000 },
+    { id: 7, n: "Aqua", c: "#00bfa5", s: 24, a: 0.38, p: 50000 },
+    { id: 8, n: "Orange", c: "#ff6e40", s: 26, a: 0.42, p: 75000 },
+    { id: 9, n: "Proton", c: "#00e5ff", s: 30, a: 0.48, p: 120000 },
+    { id: 10, n: "Elite", c: "#651fff", s: 34, a: 0.55, p: 200000 },
+    { id: 11, n: "Stealth", c: "#263238", s: 36, a: 0.58, p: 280000 },
+    { id: 12, n: "Viper", c: "#76ff03", s: 38, a: 0.62, p: 350000 },
+    { id: 13, n: "Fusion", c: "#f50057", s: 40, a: 0.65, p: 420000 },
+    { id: 14, n: "Nova", c: "#ffea00", s: 42, a: 0.68, p: 500000 },
+    { id: 15, n: "Onyx", c: "#000000", s: 44, a: 0.72, p: 650000 },
+    { id: 16, n: "Spectre", c: "#64ffda", s: 46, a: 0.75, p: 800000 },
+    { id: 17, n: "Apex X", c: "#ff1744", s: 48, a: 0.78, p: 950000 },
+    { id: 18, n: "Turbo Z", c: "#c51162", s: 50, a: 0.8, p: 1200000 },
+    { id: 19, n: "Master", c: "#ff6e00", s: 52, a: 0.82, p: 1500000 }
+];
+
+const COLORS = ['#ff4757', '#2ed573', '#1e90ff', '#ffa502', '#ffffff', '#ced6e0'];
+
+const getTurnPattern = (lvl) => {
+    const len = 200 + (lvl * 5);
+    let t = new Array(len).fill(0);
+    if(lvl >= 5) {
+        for(let i=30; i<len-50; i++) t[i] = Math.sin(i/10) * (0.5 + (lvl*0.005));
+    }
+    t.push(...new Array(40).fill(0));
+    return t;
+};
+
+let run = { active: false, x: 0, speed: 0, pos: 0, curve: 0, track: [], enemies: [], items: [], turbo: 0, shake: 0, particles: [], collectedCoins: 0, sideVel: 0, dayTime: 0 };
+const input = { l: false, r: false };
+const keys = {};
+
+function save() { localStorage.setItem('pt_final_v6', JSON.stringify(data)); }
+
+function getCarUpgrades(carId) {
+    if (!data.upgrades[carId]) {
+        data.upgrades[carId] = { eng: 1, trb: 1, hnd: 1 };
+    }
+    return data.upgrades[carId];
+}
+
+function initFirstTime(idx) {
+    data.car = idx;
+    data.owned = [idx];
+    getCarUpgrades(idx); // Инициализация прокачек для первой машины
+    save(); showMenu();
+}
+
+function showMenu() {
+    document.querySelectorAll('.overlay').forEach(e => e.classList.add('hidden'));
+    document.getElementById('scr-menu').classList.remove('hidden');
+    document.getElementById('lvl-txt').innerText = `УРОВЕНЬ ${data.level}`;
+    document.getElementById('money-txt').innerText = data.money;
+}
+function startRace() {
+    resize();
+    run = { active: true, x: canvas.width/2-15, speed: 0, pos: 0, curve: 0, 
+             track: getTurnPattern(data.level), enemies: [], items: [], turbo: 0, shake: 0, particles: [], collectedCoins: 0, sideVel: 0, 
+             dayTime: Math.random() * (Math.PI * 2) };
+    document.getElementById('scr-menu').classList.add('hidden');
+    document.getElementById('ui').classList.remove('hidden');
+    requestAnimationFrame(loop);
+}
+
+function createParticle(x, y, color, speedY, count = 1) {
+    for(let i=0; i<count; i++) {
+        run.particles.push({x, y, c: color, vx: (Math.random()-0.5)*8, vy: speedY || 0, a: 1, s: Math.random()*5+1});
+    }
+}
+
+function buyUpgrade(type) {
+    const currentCarUpgrades = getCarUpgrades(data.car);
+    let lvl = currentCarUpgrades[type];
+    let cost = (lvl * (type === 'eng' ? 800 : (type === 'trb' ? 600 : 700)));
+    
+    if(lvl < 10 && data.money >= cost) {
+        data.money -= cost;
+        currentCarUpgrades[type]++;
+        save(); toggleShop(true);
+    }
+}
+
+function update() {
+    const c = CARS[data.car];
+    const upgrades = getCarUpgrades(data.car); // Получаем прокачки текущей машины
+
+    const maxSpeed = (c.s + (upgrades.eng * 1.5)) * (run.turbo > 0 ? 1.4 : 1);
+    const accel = c.a + (upgrades.eng * 0.02);
+    const handlingFactor = 0.45 + (upgrades.hnd * 0.05);
+
+    if(run.speed < maxSpeed) run.speed += accel;
+    if(run.speed > maxSpeed) run.speed -= 0.2;
+    if(run.turbo > 0) run.turbo--;
+
+    run.dayTime += 0.0005;
+
+    const segIdx = Math.floor(run.pos / 100);
+    run.curve += ((run.track[segIdx] || 0) - run.curve) * 0.05;
+    run.pos += run.speed;
+    run.x -= run.curve * (run.speed * handlingFactor);
+
+    if(input.l || keys['ArrowLeft']) run.sideVel = -12; else if(input.r || keys['ArrowRight']) run.sideVel = 12; else run.sideVel *= 0.7;
+    run.x += run.sideVel;
+
+    const driftThreshold = 5;
+    if(Math.abs(run.sideVel) > driftThreshold || Math.abs(run.curve * run.speed * handlingFactor) > driftThreshold) {
+        createParticle(run.x + (run.sideVel > 0 ? 5 : 25), canvas.height - 90, '#555', 0, 3);
+    }
+
+    if(run.x < 50 || run.x > canvas.width - 80) { 
+        run.speed *= 0.9; run.shake = 15;
+        createParticle(run.x + Math.random()*30, canvas.height-140, '#ff4500', -4, 10);
+    }
+    
+    if(Math.random() < 0.03 && run.enemies.length < 6) {
+        run.enemies.push({ x: 60+Math.random()*(canvas.width-120), y: -100, s: 2+Math.random()*3, col: COLORS[Math.floor(Math.random()*COLORS.length)] });
+    }
+    if(Math.random() < 0.015) {
+        run.items.push({ x: 60+Math.random()*(canvas.width-120), y: -100, type: Math.random() > 0.3 ? 'coin' : 'turbo' });
+    }
+
+    for(let i = run.enemies.length - 1; i >= 0; i--) {
+        let e = run.enemies[i]; e.y += run.speed * 0.5 + e.s;
+        if(e.y > canvas.height) run.enemies.splice(i, 1);
+        if(Math.abs(e.y - (canvas.height-140)) < 45 && Math.abs(e.x - run.x) < 28) gameOver(false);
+    }
+    for(let i = run.items.length - 1; i >= 0; i--) {
+        let it = run.items[i]; it.y += run.speed * 0.6;
+        if(it.y > canvas.height) run.items.splice(i, 1);
+        if(Math.abs(it.y - (canvas.height-140)) < 40 && Math.abs(it.x - run.x) < 30) {
+            if(it.type === 'coin') { data.money += 10; run.collectedCoins += 10; createParticle(it.x+15, it.y+15, '#ffcc00', -5, 20); }
+            else { 
+                run.turbo = 80 + (upgrades.trb * 20); // Используем прокачку турбо
+                createParticle(it.x+15, it.y+15, '#00f2ff', -5, 30); 
+            }
+            run.items.splice(i, 1);
+        }
+    }
+    
+    for(let i = run.particles.length - 1; i >= 0; i--) {
+        let p = run.particles[i]; p.x += p.vx; p.y += p.vy + run.speed*0.1; p.a -= 0.04; p.s *= 0.95;
+        if(p.a <= 0 || p.s < 0.5) run.particles.splice(i, 1);
+    }
+
+    if(segIdx >= run.track.length - 1) gameOver(true);
+}
+
+function draw() {
+    const nightMode = Math.cos(run.dayTime) < 0.2;
+    const roadColor = nightMode ? '#1a1a1a' : '#222';
+    const bgColor = nightMode ? '#000' : '#111';
+
+    canvas.style.backgroundColor = bgColor;
+    ctx.fillStyle = bgColor; ctx.fillRect(0,0, canvas.width, canvas.height);
+    ctx.save();
+    if(run.shake > 0) { ctx.translate((Math.random()-0.5)*run.shake*2, (Math.random()-0.5)*run.shake*2); run.shake -= 0.8; }
+
+    for(let i=25; i>=0; i--) {
+        const z = i * 40;
+        const lineIdx = Math.floor((run.pos + (25-i)*40) / 100);
+        const shift = (run.track[lineIdx] || 0) * 75;
+        
+        ctx.fillStyle = roadColor; ctx.fillRect(45 + shift, canvas.height - z - 40, canvas.width - 90, 40);
+        ctx.fillStyle = nightMode ? '#444' : '#666'; ctx.fillRect(canvas.width/2 + shift - 5, canvas.height - z - 40, 10, 40);
+
+        if(lineIdx >= run.track.length - 1) {
+            ctx.fillStyle = '#fff';
+            for(let x=0; x<10; x++) if(x%2===0) ctx.fillRect(45+shift+(x*30), canvas.height-z-40, 30, 40);
+        }
+    }
+    
+    if(run.speed * 15 > 280) { 
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3;
+        for(let i=0; i<15; i++) { let rx = Math.random()*canvas.width; ctx.beginPath(); ctx.moveTo(rx, 0); ctx.lineTo(rx, canvas.height); ctx.stroke(); }
+        run.shake = 1;
+    }
+
+    for(let i=0; i<run.particles.length; i++) {
+        const p = run.particles[i]; ctx.globalAlpha = p.a; ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, p.s, p.s);
+    }
+    ctx.globalAlpha = 1;
+
+    run.items.forEach(it => {
+        ctx.fillStyle = it.type === 'coin' ? '#ffcc00' : '#00f2ff';
+        ctx.beginPath(); ctx.arc(it.x+15, it.y+15, 10, 0, 7); ctx.fill();
+    });
+
+    // Отрисовка игрока с наклоном и фарами
+    ctx.save();
+    const angle = (run.sideVel * 0.005) + (run.curve * run.speed * 0.002);
+    ctx.translate(run.x + 15, canvas.height - 140 + 27.5);
+    ctx.rotate(angle);
+    ctx.fillStyle = run.turbo > 0 ? '#fff' : CARS[data.car].c;
+    ctx.shadowBlur = run.turbo > 0 ? 25 : 0; ctx.shadowColor = '#fff';
+    ctx.fillRect(-15, -27.5, 30, 55);
+    ctx.fillStyle = '#111'; ctx.fillRect(-11, -17.5, 22, 10); // Стекло
+
+    if (nightMode || run.turbo > 0) {
+        ctx.fillStyle = '#ffffe0'; 
+        ctx.fillRect(-15, -27.5, 5, 5); ctx.fillRect(10, -27.5, 5, 5);
+        ctx.fillStyle = 'rgba(255, 255, 150, 0.2)';
+        ctx.beginPath(); ctx.moveTo(-15, -27.5); ctx.lineTo(15, -27.5); ctx.lineTo(30, -100); ctx.lineTo(-30, -100); ctx.fill();
+    }
+    ctx.restore();
+    ctx.shadowBlur = 0;
+    
+    // Отрисовка врагов с деталями и фарами
+    run.enemies.forEach(e => { 
+        ctx.fillStyle = e.col; ctx.fillRect(e.x, e.y, 30, 55); 
+        ctx.fillStyle = '#111'; ctx.fillRect(e.x+4, e.y+10, 22, 10);
+        if (nightMode) { 
+            ctx.fillStyle = '#ffffe0'; 
+            ctx.fillRect(e.x, e.y, 5, 5); ctx.fillRect(e.x+25, e.y, 5, 5);
+        }
+    });
+    ctx.restore();
+
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px Courier New';
+    ctx.fillText(`SPEED: ${Math.floor(run.speed*15)} KM/H`, 10, 20);
+    const progressPercent = Math.floor((run.pos/(run.track.length*100))*100);
+    ctx.fillText(`PROGRESS: ${progressPercent}%`, 10, 40);
+    ctx.fillStyle = '#ff4444';
+    ctx.fillRect(100, 30, progressPercent*0.8, 10);
+}
+
+function loop() { if(!run.active) return; update(); draw(); requestAnimationFrame(loop); }
+
+function gameOver(win) {
+    run.active = false;
+    document.getElementById('ui').classList.add('hidden');
+    document.getElementById('scr-go').classList.remove('hidden');
+
+    if(!win) { for(let i=0; i<100; i++) createParticle(run.x + 15, canvas.height-140 + 25, COLORS[Math.floor(Math.random()*COLORS.length)], -10, 1); run.shake = 30; }
+
+    const baseReward = win ? data.level * 400 : 50;
+    const totalReward = baseReward + run.collectedCoins;
+    data.money += totalReward;
+    
+    if(win) { data.level++; document.getElementById('go-res').innerText = "ПОБЕДА!"; }
+    else { document.getElementById('go-res').innerText = "АВАРИЯ!"; }
+    
+    document.getElementById('rew-base').innerText = baseReward;
+    document.getElementById('rew-coins').innerText = run.collectedCoins;
+    document.getElementById('rew-total').innerText = totalReward;
+
+    save();
+}
+
+function toggleShop(open) {
+    if(open) {
+        const list = document.getElementById('shop-list-cars'); list.innerHTML = '';
+        CARS.forEach((c, i) => {
+            const bought = data.owned.includes(c.id);
+            const active = data.car === c.id;
+            list.innerHTML += `<div class="car-card ${active?'active':''}" onclick="${bought?'selectCarByID':'buyCarByID'}(${c.id})">
+                <span>${c.n}</span> - ${bought ? (active?'АКТИВНА': 'ВЫБРАТЬ') : c.p+'$'}
+            </div>`;
+        });
+        
+        const currentCarUpgrades = getCarUpgrades(data.car);
+        document.getElementById('upg-eng-lvl').innerText = currentCarUpgrades.eng;
+        document.getElementById('upg-eng-cost').innerText = currentCarUpgrades.eng * 800;
+        document.getElementById('upg-trb-lvl').innerText = currentCarUpgrades.trb;
+        document.getElementById('upg-trb-cost').innerText = currentCarUpgrades.trb * 600;
+        document.getElementById('upg-hnd-lvl').innerText = currentCarUpgrades.hnd;
+        document.getElementById('upg-hnd-cost').innerText = currentCarUpgrades.hnd * 700;
+        
+        document.getElementById('scr-shop').classList.remove('hidden');
+    } else { document.getElementById('scr-shop').classList.add('hidden'); showMenu(); }
+}
+
+function buyCarByID(carId) {
+    const carData = CARS.find(c => c.id === carId);
+    if(data.money >= carData.p) {
+        data.money -= carData.p;
+        data.owned.push(carId);
+        data.car = carId;
+        getCarUpgrades(carId); // Инициализация апгрейдов для новой машины
+        toggleShop(true); save();
+    }
+}
+function selectCarByID(carId) { 
+    data.car = carId; 
+    toggleShop(true); save(); 
+}
+
+function toMenu() { document.getElementById('scr-go').classList.add('hidden'); showMenu(); }
+function resize() { canvas.width = Math.min(window.innerWidth, 400); canvas.height = window.innerHeight; }
+
+window.onkeydown = e => keys[e.code] = true; window.onkeyup = e => keys[e.code] = false;
+document.getElementById('l-btn').ontouchstart = e => { e.preventDefault(); input.l = true; }; document.getElementById('l-btn').ontouchend = () => input.l = false;
+document.getElementById('r-btn').ontouchstart = e => { e.preventDefault(); input.r = true; }; document.getElementById('r-btn').ontouchend = () => input.r = false;
+
+window.onload = () => { if(data.car === -1) { document.getElementById('scr-start').classList.remove('hidden'); } else { showMenu(); } resize(); };
+</script>
+</body>
+</html>
+
